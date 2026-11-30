@@ -98,7 +98,7 @@ func TestE2ETauriDevLoopRestartAndAdoption(t *testing.T) {
 	if app == 0 {
 		t.Fatalf("fixture process not found among %v", apps)
 	}
-	if err := syscall.Kill(app, syscall.SIGTERM); err != nil {
+	if err := sendSignal(app, syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "restart noticed", 10*time.Second, func() bool {

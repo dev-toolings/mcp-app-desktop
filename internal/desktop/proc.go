@@ -25,6 +25,8 @@ type ownedProc struct {
 	marker  string
 	done    chan struct{}
 	err     error
+	// sys is what the system needs to stop the tree (the job on Windows).
+	sys procSys
 
 	mu   sync.Mutex
 	seen map[int]string // pid → command line at first sighting
@@ -43,11 +45,11 @@ func startOwnedTo(exe string, args, env []string, dir string, stdout, stderr io.
 	cmd := exec.Command(exe, args...)
 	cmd.Env, cmd.Dir = env, dir
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	setProcessGroup(cmd)
-	if err := cmd.Start(); err != nil {
+	sys, err := startProcess(cmd)
+	if err != nil {
 		return nil, fmt.Errorf("start %s: %w", exe, err)
 	}
-	p := &ownedProc{pid: cmd.Process.Pid, cmd: cmd, ring: ring, marker: marker, done: make(chan struct{}), seen: map[int]string{}, stop: make(chan struct{})}
+	p := &ownedProc{pid: cmd.Process.Pid, cmd: cmd, ring: ring, marker: marker, sys: sys, done: make(chan struct{}), seen: map[int]string{}, stop: make(chan struct{})}
 	go func() { p.err = cmd.Wait(); close(p.done) }()
 	go p.watch()
 	return p, nil
@@ -273,7 +275,12 @@ var terminateGrace = 10 * time.Second
 // processes, and a child is signalled once its parent has gone. A service
 // that stops its own workers otherwise sees them die under it, cannot
 // confirm its shutdown, and is SIGKILLed holding its locks.
+//
+// On Windows the job object of the process does it all (terminateSys).
 func (p *ownedProc) terminate() []int {
+	if survivors, ok := p.terminateSys(); ok {
+		return survivors
+	}
 	p.refresh()
 	alivePoll := p.adopted && !p.exited()
 	p.release()
@@ -316,11 +323,13 @@ func (p *ownedProc) terminate() []int {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	for pid := range alive() {
-		signalPID(pid, true)
-	}
+	// The group first: on Windows it is the tree under the root, which
+	// taskkill can no longer find once the root is dead.
 	if p.cmd != nil || alivePoll {
 		signalGroup(p.pid, true)
+	}
+	for pid := range alive() {
+		signalPID(pid, true)
 	}
 	time.Sleep(300 * time.Millisecond)
 	var survivors []int

@@ -189,7 +189,7 @@ func TestE2ECrashIsDetectedAndCleanedUp(t *testing.T) {
 		t.Fatal("the app does not run with the private profile")
 	}
 	// Simulate a hard crash of the main process.
-	if err := syscall.Kill(sess.PID, syscall.SIGKILL); err != nil {
+	if err := sendSignal(sess.PID, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
 	waitState(t, sess, StateExited, 15*time.Second)
@@ -265,7 +265,7 @@ done
 		t.Fatalf("expected one Electron main process, got %v", first)
 	}
 	// The "recompile": the dev loop kills Electron and starts it again.
-	if err := syscall.Kill(first[0], syscall.SIGTERM); err != nil {
+	if err := sendSignal(first[0], syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
 	waitState(t, sess, StateRestarting, 15*time.Second)

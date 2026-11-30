@@ -11,6 +11,19 @@ func setProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
+// procSys holds nothing on Unix: the process group and the ps record do.
+type procSys struct{}
+
+// startProcess starts cmd in its own process group.
+func startProcess(cmd *exec.Cmd) (procSys, error) {
+	setProcessGroup(cmd)
+	return procSys{}, cmd.Start()
+}
+
+// terminateSys has nothing to add on Unix: terminate signals the group and
+// the recorded descendants.
+func (p *ownedProc) terminateSys() ([]int, bool) { return nil, false }
+
 // signalGroup sends SIGTERM (or SIGKILL) to a whole process group.
 func signalGroup(pgid int, kill bool) {
 	sig := syscall.SIGTERM
