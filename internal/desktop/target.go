@@ -303,7 +303,8 @@ func electronBinary(dir string) string {
 }
 
 func enclosingBundle(exe string) string {
-	for d := filepath.Dir(exe); d != "/" && d != "."; d = filepath.Dir(d) {
+	// A root ("/", "C:\", a UNC share) and "." are their own parent.
+	for d := filepath.Dir(exe); d != filepath.Dir(d); d = filepath.Dir(d) {
 		if strings.HasSuffix(d, ".app") {
 			return d
 		}
