@@ -176,9 +176,10 @@ func (p *profile) remove() (removed []string, err error) {
 // environment unpacked read-only, a Go module cache): os.RemoveAll stops on
 // those with « permission denied ». Only when it does are the directories
 // under path given back to their owner, then removal is tried again. Nothing
-// outside path is touched: a symbolic link is removed, never followed.
+// outside path is touched: a symbolic link is removed, never followed (on
+// Windows, a junction too: removeall_windows.go).
 func removeTree(path string) error {
-	err := os.RemoveAll(path)
+	err := removeAll(path)
 	if err == nil || !errors.Is(err, os.ErrPermission) {
 		return err
 	}
@@ -191,7 +192,7 @@ func removeTree(path string) error {
 		}
 		return nil
 	})
-	return os.RemoveAll(path)
+	return removeAll(path)
 }
 
 // identifierData lists the entries of identifierDataRoots named after a
