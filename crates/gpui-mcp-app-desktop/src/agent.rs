@@ -457,7 +457,9 @@ fn focus_target(label: &str, args: &Value, need_enabled: bool, window: &mut Wind
 fn target_focused(label: &str, args: &Value, window: &mut Window, cx: &mut App) -> Result<(), Fail> {
     let page = Page::read(window)?;
     let n = resolve(label, &page, loc(args, "loc")?, cx)?;
-    if n.focused {
+    // AccessKit reports a focused node only while the window is key (`update_view_focus_state`):
+    // in a window driven in the background, the focus the click gave lives in GPUI alone.
+    if n.focused || (!window.is_window_active() && window.focused(cx).is_some()) {
         Ok(())
     } else {
         Err(fail("invalid", format!("{} did not take the focus after a click; nothing was typed", n.describe())))
