@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dev-toolings/mcp-app-desktop/internal/ax"
 	"github.com/dev-toolings/mcp-app-desktop/internal/driver"
 	"github.com/dev-toolings/mcp-app-desktop/internal/driver/cdpwin"
 	"github.com/dev-toolings/mcp-app-desktop/internal/engine"
@@ -76,6 +77,10 @@ type AttachSpec struct {
 	// MCP_APP_DESKTOP_BRIDGE_TOKEN.
 	Token string
 	Name  string
+	// PID or App (name or bundle id) designates a running application
+	// instead of an endpoint: see attachapp.go.
+	PID int
+	App string
 }
 
 // Frameworks a session can drive.
@@ -148,6 +153,10 @@ type Session struct {
 	token      string
 	logPoller  *tauri.LogPoller
 	bridgeLogs []LogEntry
+	// Accessibility (Backend ax): the connection, and the command line of the
+	// process it was opened on, which tells the app from a recycled pid.
+	ax    *ax.App
+	axCmd string
 	// Endpoints offered to a launched app before it is known which one
 	// answers (a dev command may start Electron or Tauri).
 	cdpCandidate    string
@@ -324,6 +333,9 @@ func (s *Session) Browser(ctx context.Context) (*engine.Browser, error) {
 	if s.Backend == driver.BackendBridge {
 		return nil, fmt.Errorf("%s is a %s app driven through its bridge (%s): it has no DevTools Protocol endpoint", s.Name, s.Framework, s.Endpoint)
 	}
+	if s.Backend == driver.BackendAX {
+		return nil, fmt.Errorf("%s is driven through macOS Accessibility: it has no DevTools Protocol endpoint", s.Name)
+	}
 	if s.browser != nil && s.browser.Alive(2*time.Second) {
 		return s.browser, nil
 	}
@@ -369,8 +381,11 @@ func (s *Session) Dialogs() *engine.DialogAutoPolicy { return s.dialogs }
 // App returns the live connection as a driver.App, reconnecting like
 // Browser when needed.
 func (s *Session) App(ctx context.Context) (driver.App, error) {
-	if s.Backend == driver.BackendBridge {
+	switch s.Backend {
+	case driver.BackendBridge:
 		return s.bridgeApp(ctx)
+	case driver.BackendAX:
+		return s.axApp(ctx)
 	}
 	b, err := s.Browser(ctx)
 	if err != nil {
@@ -495,8 +510,12 @@ func (s *Session) tickLocked(ctx context.Context) {
 	if s.state == StateExited {
 		return
 	}
-	if s.Backend == driver.BackendBridge {
+	switch s.Backend {
+	case driver.BackendBridge:
 		s.tickBridgeLocked(ctx)
+		return
+	case driver.BackendAX:
+		s.tickAXLocked()
 		return
 	}
 	_, ok := probeCDP(ctx, s.Endpoint)
@@ -589,6 +608,10 @@ func (s *Session) setStateLocked(st State) {
 // detachLocked drops the CDP, inspector and bridge connections (the app may
 // be gone).
 func (s *Session) detachLocked() {
+	if s.ax != nil {
+		s.ax.Close()
+		s.ax = nil
+	}
 	if s.bridge != nil {
 		s.bridge.Client().Close()
 		s.bridge = nil
@@ -767,7 +790,9 @@ func (m *Manager) Frameworks() map[string]bool {
 	defer m.mu.Unlock()
 	out := map[string]bool{}
 	for _, s := range m.sessions {
-		if s.Framework != "" {
+		// Framework tools need the framework's own channel, which an app
+		// driven through Accessibility did not open.
+		if s.Framework != "" && s.Backend != driver.BackendAX {
 			out[s.Framework] = true
 		}
 	}
@@ -1530,6 +1555,13 @@ func (m *Manager) sessionAtLocked(endpoint string) *Session {
 // app's restarts on its own (see tickLocked), so attaching again is never
 // needed.
 func (m *Manager) AttachOrReuse(ctx context.Context, spec AttachSpec) (*Session, bool, error) {
+	var running *ax.Process
+	if spec.PID > 0 || strings.TrimSpace(spec.App) != "" {
+		var err error
+		if running, err = locateApp(ctx, &spec); err != nil {
+			return nil, false, err
+		}
+	}
 	if strings.TrimSpace(spec.Endpoint) == "" {
 		return nil, false, &UsageError{"give endpoint: http://127.0.0.1:PORT of an Electron app started with --remote-debugging-port, or the bridge port of a Tauri or GPUI app started with " + tauri.EnvBridgePort}
 	}
@@ -1545,7 +1577,13 @@ func (m *Manager) AttachOrReuse(ctx context.Context, spec AttachSpec) (*Session,
 	if err := m.admit(); err != nil {
 		return nil, false, err
 	}
-	s, err := m.attachNew(ctx, endpoint, spec)
+	var s *Session
+	var err error
+	if running != nil {
+		s, err = attachAX(ctx, *running, spec)
+	} else {
+		s, err = m.attachNew(ctx, endpoint, spec)
+	}
 	if err != nil {
 		return nil, false, err
 	}

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>AX Fixture</title>
+<style>body{font:14px system-ui;margin:16px} .editor{border:1px solid #888;min-height:40px;padding:6px} .scroll{height:80px;overflow:auto;border:1px solid #ccc} [hidden]{display:none}</style></head>
+<body>
+<nav aria-label="Main"><a href="#home">Home</a></nav>
+<main>
+<h2>Fixture</h2>
+<button id="save">Save</button>
+<button id="twin-a">Twin</button><button id="twin-b">Twin</button>
+<button id="off" disabled>Disabled one</button>
+<button id="pin" aria-pressed="false">Pin</button>
+<button id="menu" aria-haspopup="menu" aria-expanded="false">Open menu</button>
+<div id="menu-list" role="menu" aria-label="Actions" hidden><div role="menuitem" tabindex="-1">Rename</div><div role="menuitem" tabindex="-1">Archive</div></div>
+<label for="email">Email</label> <input id="email" type="text">
+<label for="notes">Notes</label> <textarea id="notes"></textarea>
+<input id="path" type="text" role="combobox" aria-label="Folder">
+<input id="secret" type="password" aria-label="Secret">
+<label><input id="agree" type="checkbox"> Agree</label>
+<div id="editor" class="editor" role="textbox" aria-label="Message" aria-multiline="true" contenteditable="true"></div>
+<label for="native">Colour</label> <select id="native"><option>Red</option><option>Green</option><option>Blue</option></select>
+<button id="model" role="combobox" aria-expanded="false" aria-controls="models" aria-label="Model">Small</button>
+<div id="models" role="listbox" aria-label="Models" hidden><div role="option" aria-selected="true">Small</div><div role="option" aria-selected="false">Large</div></div>
+<div id="card" style="cursor:pointer">Clickable card</div>
+<div class="scroll" id="scroll"><div style="height:900px">Top of list</div><button id="far">Far button</button></div>
+<ul aria-label="Files"><li>one.txt</li><li>two.txt <button id="rm">Remove</button></li></ul>
+<div role="tablist" aria-label="Views"><button role="tab" aria-selected="true">Chat</button><button role="tab" aria-selected="false">Diff</button></div>
+<table><tr><th>Name</th></tr><tr><td>cell a</td></tr></table>
+<div id="palette" role="listbox" aria-label="Palette"><div role="group" aria-label="Threads"><div>Heading text</div><div role="option">New thread</div></div></div>
+<label><input type="radio" name="r"> Fast</label> <input id="range" type="range" aria-label="Volume" value="30"> <button role="switch" aria-checked="true" aria-label="Wifi"></button>
+<button id="settings">Settings</button> <div id="view"><button>Home action</button></div>
+<div role="status" id="out">ready</div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id), out = $("out"), log = (s) => { out.textContent = s; };
+$("save").onclick = () => log("saved");
+$("twin-a").onclick = () => log("twin a");
+$("twin-b").onclick = () => log("twin b");
+// A router: the URL first, the view later.
+$("settings").onclick = () => { location.hash = "settings"; setTimeout(() => { $("view").innerHTML = "<button>Settings action</button>"; }, 200); };
+$("far").onclick = () => log("far clicked");
+$("card").onclick = () => log("card clicked");
+$("save").ondblclick = () => log("double clicked");
+$("save").oncontextmenu = (e) => { e.preventDefault(); log("context menu"); };
+$("pin").onclick = (e) => { const on = e.currentTarget.getAttribute("aria-pressed") !== "true"; e.currentTarget.setAttribute("aria-pressed", on); log("pinned " + on); };
+// Radix-like: opens on pointerdown, not click.
+$("menu").onpointerdown = () => { $("menu-list").hidden = false; $("menu").setAttribute("aria-expanded", "true"); log("menu open"); };
+for (const m of document.querySelectorAll("[role=menuitem]")) m.onclick = () => { $("menu-list").hidden = true; log("menu " + m.textContent); };
+$("model").onclick = () => { $("models").hidden = false; };
+for (const o of document.querySelectorAll("[role=option]")) o.onclick = () => { $("models").hidden = true; $("model").textContent = o.textContent; log("model " + o.textContent); };
+$("email").oninput = (e) => log("email=" + e.target.value);
+$("notes").oninput = (e) => log("notes=" + JSON.stringify(e.target.value));
+// A prompt that replaces its field on the first key, as T3 Code's folder prompt does.
+$("path").oninput = (e) => { const next = e.target.cloneNode(); next.value = e.target.value; next.oninput = (ev) => log("path=" + ev.target.value); e.target.replaceWith(next); next.focus(); next.setSelectionRange(next.value.length, next.value.length); };
+$("secret").oninput = (e) => log("secret length " + e.target.value.length);
+$("agree").onchange = (e) => log("agree " + e.target.checked);
+$("native").onchange = (e) => log("colour " + e.target.value);
+$("scroll").onscroll = (e) => log("scrolled " + Math.round(e.target.scrollTop));
+// A chat composer: Enter sends, Shift+Enter breaks the line.
+let kinds = new Set();
+$("editor").addEventListener("beforeinput", (e) => { if (e.data && [...e.data].length > 1) e.preventDefault(); else kinds.add(e.inputType); });
+$("editor").addEventListener("input", () => log("message=" + JSON.stringify($("editor").innerText) + " via " + [...kinds]));
+$("editor").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); log("sent " + JSON.stringify($("editor").innerText)); $("editor").textContent = ""; } });
+window.addEventListener("keydown", (e) => { if (e.metaKey && e.key === "k") log("cmd+k"); if (e.key === "Escape") log("escape"); });
+</script>
+</body></html>

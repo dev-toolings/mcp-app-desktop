@@ -53,3 +53,17 @@ func CanonicalRole(role string) string {
 	}
 	return strings.ToLower(r)
 }
+
+// IsInteractiveRole reports whether a role gets a ref in a snapshot.
+func IsInteractiveRole(role string) bool { return interactiveRoles[role] }
+
+// RoleAtLevel reports whether a snapshot at level keeps a role.
+func RoleAtLevel(role string, level ExtractLevel) bool {
+	switch level {
+	case LevelSkeleton:
+		return skeletonRoles[role]
+	case LevelContent:
+		return skeletonRoles[role] || contentRoles[role]
+	}
+	return true
+}

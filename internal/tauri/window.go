@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/draw"
-	"image/jpeg"
 	"image/png"
 	"math"
 	"mime"
@@ -642,38 +640,7 @@ func (w *Window) Screenshot(ctx context.Context, o driver.ShotOptions) (driver.S
 	return encodeShot(img, crop, o)
 }
 
-func encodeShot(img image.Image, crop *image.Rectangle, o driver.ShotOptions) (driver.Shot, error) {
-	if crop != nil {
-		dst := image.NewRGBA(image.Rect(0, 0, crop.Dx(), crop.Dy()))
-		draw.Draw(dst, dst.Bounds(), img, crop.Min, draw.Src)
-		img = dst
-	}
-	var buf bytes.Buffer
-	shot := driver.Shot{Format: o.Format}
-	switch o.Format {
-	case "", "png":
-		shot.Format = "png"
-		if err := png.Encode(&buf, img); err != nil {
-			return driver.Shot{}, err
-		}
-	case "jpeg", "jpg", "webp":
-		q := o.Quality
-		if q < 1 || q > 100 {
-			q = 60
-		}
-		if o.Format == "webp" {
-			shot.Note = "the bridge has no webp encoder: JPEG at the same quality"
-		}
-		shot.Format = "jpeg"
-		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: q}); err != nil {
-			return driver.Shot{}, err
-		}
-	default:
-		return driver.Shot{}, fmt.Errorf("format must be webp, jpeg or png")
-	}
-	shot.Data = buf.Bytes()
-	return shot, nil
-}
+var encodeShot = driver.EncodeShot
 
 // ---------------------------------------------------------------- eval
 

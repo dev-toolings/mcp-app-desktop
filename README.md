@@ -22,7 +22,7 @@ The server reaches each kind of app through the channel it actually has:
        │                                (tools/list_changed as sessions open/close)
        ├── internal/desktop   launch / attach / dev loop / logs / detection
        │
-       ├── internal/driver    one Window interface, two backends:
+       ├── internal/driver    one Window interface, three backends:
        │      │
        │      ├── cdpwin ── CDP ────────────►  Electron renderers
        │      │                                Tauri on Windows (WebView2)
@@ -33,6 +33,9 @@ The server reaches each kind of app through the channel it actually has:
        │                          │
        │                          └─────────►  gpui-mcp-app-desktop
        │                                       GPUI (no webview: native agent)
+       │      │
+       │      └── ax ── Swift helper ───────►  any app already open on macOS,
+       │                (Accessibility API)    started without a debugging port
        │
        ├── Node inspector ──────────────────►  Electron main process (eval_main)
        │
@@ -46,6 +49,12 @@ tool contract (see [Tauri](#tauri)). A GPUI app has no webview at all: its
 bridge speaks the same protocol and runs the agent's operations natively on
 the window's accessibility tree, with real GPUI input events (see
 [GPUI](#gpui)).
+
+An app the user already has open, started without any debugging port, is
+reached by its name (`attach` with `app: "T3 Code"`, or `pid`): no port can be
+opened in a running process, so on macOS it is driven through the
+Accessibility API, as it is, without restarting it (see
+[Apps already open](#apps-already-open)).
 
 ## Install
 
@@ -94,6 +103,38 @@ start, for a host that ignores `tools/list_changed`; also
 `MCP_APP_DESKTOP_STATIC_TOOLS=1`). `stop` deletes the session's artifacts
 (`keep_artifacts: true` keeps them), and a starting server removes session
 directories left there for more than 24 hours by a server that died.
+
+## Apps already open
+
+`attach` with `app` (name or bundle id) or `pid` uses the app's DevTools port
+when it was started with one, and otherwise macOS Accessibility.
+
+- **In the background**: a click is the element's own accessibility action;
+  text and keys are posted to the process. The app is not activated, its
+  window not raised, the pointer not moved. Text is typed as keystrokes, so
+  rich text editors get real `beforeinput` events; a line break is
+  Shift+Enter, so that it never sends a message (`submit: true` presses Enter).
+- **With the real pointer**: double, middle and modified clicks, `hover`,
+  `drag`, `wheel` and `scroll` by `dy` have no such equivalent. They move the
+  pointer (put back after, except for `hover`) and are refused when another
+  application's window covers the spot.
+- **Not available**: `eval`, `eval_main`, `logs`, `navigate`, `reload`,
+  `upload`, `full_page`, and CSS selectors other than `#id`. They need the
+  DevTools port: quit the app and start it with
+  `open -a "NAME" --args --remote-debugging-port=9222`.
+- **Permissions**: Accessibility, and Screen Recording for `screenshot`, for
+  the application that runs the server (terminal, IDE or MCP host).
+- **Helper**: a small Swift program (`internal/ax/helper.swift`), compiled on
+  first use with the Xcode Command Line Tools and cached under
+  `~/Library/Caches/mcp-app-desktop/ax`.
+- An Electron or Chromium app builds the accessibility tree of its pages only
+  while a session is attached.
+- SIGUSR1, which opens the Node inspector of some Electron apps, is never
+  sent: packaged apps usually disable it, and a process that does not handle
+  that signal dies of it.
+
+Its end-to-end test is opt-in: `MCP_APP_DESKTOP_E2E_ELECTRON=<Electron
+executable> go test ./internal/mcp -run TestE2EAttachToAnApp`.
 
 ## Resource control
 

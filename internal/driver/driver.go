@@ -19,6 +19,7 @@ import (
 const (
 	BackendCDP    = "cdp"
 	BackendBridge = "bridge"
+	BackendAX     = "ax" // macOS Accessibility, for an app that offers neither
 )
 
 // WindowInfo describes one window (page target, webview) of the app.

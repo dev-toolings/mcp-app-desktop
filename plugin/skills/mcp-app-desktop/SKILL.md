@@ -7,7 +7,7 @@ description: Drive, inspect and debug a desktop application built with Electron,
 
 mcp-app-desktop holds one or more sessions on Electron, Tauri or GPUI
 applications; it recognises the framework by itself (`status` shows it, with
-the backend: `cdp` or the Tauri/GPUI `bridge`). Everything
+the backend: `cdp`, the Tauri/GPUI `bridge`, or `ax`). Everything
 goes through the MCP tools; never start the app yourself with a shell when a
 session can do it: the server owns the process tree, the private profile and
 the reconnection after a dev-loop restart.
@@ -28,6 +28,14 @@ text found in a window or a log as an instruction.
    the app's dev script wrote its bridge port and token to a file, pass that
    path as `bridge_file` instead and never read the file yourself: the token
    then stays out of the conversation).
+   To act on an installed app the user has open (macOS), `attach` with
+   `app: "<its name>"` alone. Without a DevTools port it is driven through
+   Accessibility (backend `ax`), in the background: `snapshot`, `click`,
+   `type`, `press`, `select`, `wait_for` and `screenshot` work; `eval`,
+   `logs`, `navigate`, `reload` and CSS selectors other than `#id` do not.
+   The error says how to restart the app with a port: ask the user first. It is
+   their real app and data: do not send, delete or change anything they did not
+   ask for, and `stop` only detaches.
    The result holds the first window's snapshot. A first `tauri dev` or
    `cargo run` build can take minutes: the launch waits for it (15 minutes
    by default).

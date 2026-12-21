@@ -32,8 +32,10 @@ func (s *Server) sessionTools() []toolDef {
 			mcpgo.WithTitleAnnotation("Launch application"), mcpgo.WithDestructiveHintAnnotation(true), mcpgo.WithOpenWorldHintAnnotation(false),
 		), (*Server).handleLaunch, ""},
 		{mcpgo.NewTool("attach",
-			mcpgo.WithDescription("Attach to an app already running: an Electron app started with --remote-debugging-port (endpoint http://127.0.0.1:PORT or just the port; optional inspector_endpoint: its main process --inspect endpoint, for eval_main), or a Tauri app with tauri-plugin-mcp-app-desktop / a GPUI app calling gpui_mcp_app_desktop::init, started with MCP_APP_DESKTOP_BRIDGE_PORT (endpoint: that port; token: its MCP_APP_DESKTOP_BRIDGE_TOKEN when it has one; or bridge_file: the file where its dev script wrote both, so the token is never read into the conversation). The kind is recognised from what answers. stop detaches without closing the app."),
-			mcpgo.WithString("endpoint", mcpgo.Description("Remote debugging endpoint (http://127.0.0.1:9222 or 9222) or Tauri/GPUI bridge port (127.0.0.1:9333 or 9333). Required unless bridge_file is given.")),
+			mcpgo.WithDescription("Attach to an app already running. An installed app the user has open: give app (its name) or pid, and nothing else; its DevTools port is used if it was started with one, otherwise (macOS) it is driven through Accessibility as it is, without restarting it or taking the focus: snapshot, click, type, press, select, wait_for and screenshot work, eval, logs and navigate do not. Otherwise: an Electron app started with --remote-debugging-port (endpoint http://127.0.0.1:PORT or just the port; optional inspector_endpoint: its main process --inspect endpoint, for eval_main), or a Tauri app with tauri-plugin-mcp-app-desktop / a GPUI app calling gpui_mcp_app_desktop::init, started with MCP_APP_DESKTOP_BRIDGE_PORT (endpoint: that port; token: its MCP_APP_DESKTOP_BRIDGE_TOKEN when it has one; or bridge_file: the file where its dev script wrote both, so the token is never read into the conversation). The kind is recognised from what answers. stop detaches without closing the app."),
+			mcpgo.WithString("app", mcpgo.Description("Name or bundle id of a running application, e.g. T3 Code. It is the user's own app with their real data: act on it with care.")),
+			mcpgo.WithNumber("pid", mcpgo.Description("Main process id of a running application, when its name is ambiguous.")),
+			mcpgo.WithString("endpoint", mcpgo.Description("Remote debugging endpoint (http://127.0.0.1:9222 or 9222) or Tauri/GPUI bridge port (127.0.0.1:9333 or 9333). Required unless app, pid or bridge_file is given.")),
 			mcpgo.WithString("bridge_file", mcpgo.Description("Tauri or GPUI: path of the JSON file {\"endpoint\": \"127.0.0.1:PORT\", \"token\": \"…\"} written (mode 0600) by the app's dev script when it opens the bridge itself. Give it instead of endpoint and token: this server reads the token, you never do. Do not read the file yourself.")),
 			mcpgo.WithString("inspector_endpoint", mcpgo.Description("Electron: main process Node inspector endpoint, e.g. http://127.0.0.1:9229.")),
 			mcpgo.WithString("token", mcpgo.Description("Tauri or GPUI: the bridge token the app was started with (MCP_APP_DESKTOP_BRIDGE_TOKEN), if any.")),
@@ -41,7 +43,7 @@ func (s *Server) sessionTools() []toolDef {
 			mcpgo.WithTitleAnnotation("Attach to a running application"), mcpgo.WithOpenWorldHintAnnotation(false),
 		), (*Server).handleAttach, ""},
 		{mcpgo.NewTool("status",
-			mcpgo.WithDescription("Sessions, their framework (electron, tauri, gpui) and backend (cdp, bridge), state (running, restarting, exited), restarts seen, endpoints, resources, and the windows of the running ones. Call it when a tool answers that the app is restarting or unreachable."),
+			mcpgo.WithDescription("Sessions, their framework (electron, tauri, gpui, native) and backend (cdp, bridge, ax), state (running, restarting, exited), restarts seen, endpoints, resources, and the windows of the running ones. Call it when a tool answers that the app is restarting or unreachable."),
 			mcpgo.WithTitleAnnotation("Session status"), mcpgo.WithReadOnlyHintAnnotation(true), mcpgo.WithOpenWorldHintAnnotation(false),
 		), (*Server).handleStatus, ""},
 		{mcpgo.NewTool("windows",
@@ -154,8 +156,15 @@ func (s *Server) handleAttach(ctx context.Context, req mcpgo.CallToolRequest) (*
 		Inspector: mcpgo.ParseString(req, "inspector_endpoint", ""),
 		Token:     mcpgo.ParseString(req, "token", ""),
 		Name:      mcpgo.ParseString(req, "name", ""),
+		App:       strings.TrimSpace(mcpgo.ParseString(req, "app", "")),
+		PID:       mcpgo.ParseInt(req, "pid", 0),
 	}
-	if file := mcpgo.ParseString(req, "bridge_file", ""); file != "" {
+	file := mcpgo.ParseString(req, "bridge_file", "")
+	byApp := spec.App != "" || spec.PID != 0
+	if byApp && (spec.PID < 0 || (spec.App != "" && spec.PID != 0) || file != "" || spec.Endpoint != "" || spec.Token != "" || spec.Inspector != "") {
+		return errorf("give app or pid alone: how to reach the application is found from its process")
+	}
+	if file != "" {
 		if spec.Endpoint != "" || spec.Token != "" {
 			return errorf("give bridge_file alone, or endpoint (and token): the file already holds both")
 		}
@@ -164,8 +173,8 @@ func (s *Server) handleAttach(ctx context.Context, req mcpgo.CallToolRequest) (*
 			return errResult(err)
 		}
 	}
-	if spec.Endpoint == "" {
-		return errorf("give endpoint (a remote debugging endpoint, or a Tauri or GPUI bridge port) or bridge_file (a dev script's bridge file)")
+	if spec.Endpoint == "" && !byApp {
+		return errorf("give app (the name of a running application) or pid, endpoint (a remote debugging endpoint, or a Tauri or GPUI bridge port) or bridge_file (a dev script's bridge file)")
 	}
 	sess, reused, err := s.mgr.AttachOrReuse(ctx, spec)
 	if err != nil {
